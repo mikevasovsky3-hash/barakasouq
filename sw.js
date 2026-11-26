@@ -1,4 +1,4 @@
-const CACHE_NAME = 'avito-sham-v11';
+const CACHE_NAME = 'avito-sham-v12';
 const OFFLINE_ASSETS = [
   '/',
   '/protect.js',

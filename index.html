@@ -497,15 +497,19 @@ html.is-desktop #admin-tab-content .ig-card button.w-8.h-8[title]::after{content
 </div>
 
 <!-- Живой тикер курса валют -->
-<div id="live-rates-bar" class="ig-card rounded-xl px-3 py-2.5 flex items-center justify-between text-xs font-mono shadow-sm">
+<div id="live-rates-bar" class="ig-card rounded-xl px-3 py-2.5 flex items-center justify-between flex-wrap gap-2 text-xs font-mono shadow-sm">
   <div class="flex items-center gap-2 t1">
     <span class="inline-flex w-2 h-2 rounded-full bg-cyan-400 animate-pulse"></span>
     <span class="font-bold">Курс валют:</span>
   </div>
-  <div class="flex items-center gap-3">
+  <div class="flex items-center gap-2.5 flex-wrap">
     <span id="rate-ticker-syp" class="text-amber-400 font-bold">$1 = 131.70 SYP</span>
     <span class="t2">•</span>
     <span id="rate-ticker-try" class="text-emerald-400 font-bold">$1 = 47.74 TRY</span>
+    <a href="https://apkpure.com/p/com.creator.converter" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-sans font-bold text-white bg-emerald-600 hover:bg-emerald-500 active:scale-95 transition shadow-sm" title="Скачать Converter - Валюты и ГСМ на APKPure">
+      <i class="fa-brands fa-android text-xs"></i>
+      <span>Скачать конвертер</span>
+    </a>
   </div>
 </div>
 
