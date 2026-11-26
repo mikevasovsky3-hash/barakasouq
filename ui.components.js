@@ -1063,6 +1063,10 @@ function renderAdminTabContent() {
 <div class="text-2xl font-extrabold" style="color:#10b981"><i class="fa-solid fa-receipt"></i></div>
 <div class="text-[10px] uppercase font-bold tracking-wide t2">Транзакции</div>
 </button>
+<button onclick="switchAdminTab('promo')" class="ig-card hover:bg-field p-4 rounded-xl transition-all cursor-pointer group active:scale-95 flex flex-col items-center justify-center space-y-1" style="border-color:rgba(245,158,11,.45)">
+<div class="text-2xl font-extrabold" style="color:#f59e0b"><i class="fa-solid fa-gift"></i></div>
+<div class="text-[10px] uppercase font-bold tracking-wide t2">Акция (бонусы)</div>
+</button>
 </div>`;
   } else if (tab === 'shops') { 
     const shopsList = users.filter(u => u.shop); 
@@ -1458,52 +1462,190 @@ const editor = byId('admin-marquee-input');
     if (editor) editor.value = MARQUEE_SETTINGS.text || currentText;
     updateMarqueeControls();
     updateMarqueePreview(MARQUEE_SETTINGS.text || currentText);
-	} else if (tab === 'backup') { 
+} else if (tab === 'backup') {
     c.innerHTML = `
-<div class="p-4 rounded-xl border space-y-3" style="border-color:rgba(16,185,129,.3);background:rgba(16,185,129,.06)">
-  <div class="flex items-center justify-between">
-    <h4 class="font-extrabold t1 text-xs flex items-center gap-2"><i class="fa-brands fa-google text-emerald-500"></i> ${t('Авто-бэкап в Google Диск')}</h4>
-    <label class="ig-switch shrink-0"><input type="checkbox" id="cfg-drive-enable" onchange="toggleDriveBackup()" ${DRIVE_BACKUP_CONFIG.enabled ? 'checked' : ''}><span class="slider"></span></label>
-  </div>
-  <div class="space-y-2 pt-1 ${DRIVE_BACKUP_CONFIG.enabled ? '' : 'opacity-50 pointer-events-none'}" id="drive-cfg-block">
-    <label class="block text-[10px] t2">URL Google Apps Script (Web App)<input type="text" id="cfg-drive-url" value="${DRIVE_BACKUP_CONFIG.gasUrl}" class="ig-input w-full px-3 py-2 text-xs mt-1 font-mono" placeholder="https://script.google.com/..."></label>
-    <label class="block text-[10px] t2">${t('Интервал (в часах)')}<input type="number" min="1" max="168" id="cfg-drive-interval" value="${DRIVE_BACKUP_CONFIG.intervalHours}" class="ig-input w-full px-3 py-2 text-xs mt-1"></label>
-    <div class="flex gap-2 pt-2">
-      <button onclick="saveDriveConfig()" class="flex-1 py-2.5 rounded-lg text-white font-bold text-xs shadow-sm bg-emerald-500 active:scale-95 transition">${t('Сохранить')}</button>
-      <button onclick="executeSilentDriveBackup(true)" class="px-4 py-2.5 rounded-lg text-emerald-500 font-bold text-xs border border-emerald-500/30 bg-emerald-500/10 active:scale-95 transition">Тест</button>
-    </div>
-    <div class="text-[10px] t2 pt-1">Последний запуск: <span id="admin-backup-last-run" class="t1 font-bold">${DRIVE_BACKUP_CONFIG.lastRun ? new Date(DRIVE_BACKUP_CONFIG.lastRun).toLocaleString() : 'Никогда'}</span></div>
-  </div>
-</div>
+    <div class="space-y-4">
+      <div class="p-4 rounded-xl border space-y-3" style="border-color:rgba(0,149,246,.3);background:rgba(0,149,246,.06)">
+        <h4 class="font-bold t1 text-sm flex items-center gap-2"><i class="fa-solid fa-database" style="color:#0095f6"></i> Резервное копирование БД</h4>
+        <div class="grid grid-cols-2 gap-2">
+          <button onclick="exportFullDatabaseJSON()" class="ig-btn py-2.5 text-xs font-bold flex items-center justify-center gap-1.5"><i class="fa-solid fa-download"></i> Экспорт БД</button>
+          <label class="py-2.5 rounded-lg text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer" style="background:#4f46e5"><i class="fa-solid fa-upload"></i> Импорт БД<input type="file" accept=".json,.gz" onchange="importFullDatabaseJSON(event)" class="hidden"></label>
+        </div>
+      </div>
+      <div class="space-y-2">
+        <div class="text-xs font-bold t2 uppercase">Журнал бэкапов:</div>
+        <div id="admin-backup-list" class="space-y-2"></div>
+      </div>
+    </div>`;
+    renderBackupList();
+  } else if (tab === 'promo') {
+    if (!_0xSCAdmin()) { c.innerHTML = '<div class="text-center py-10 t2">Раздел доступен только Главному Администратору.</div>'; return; }
+    let winners = [];
+    try { winners = JSON.parse(localStorage.getItem('bs_promo_winners') || '[]'); } catch(e) {}
+    const cfg = PROMO_CAMPAIGN_CONFIG || { enabled: true, currency: 'USD', rewardAmount: 1, maxWinners: 100 };
+const pendingMap = new Map();
+    ads
+      .filter(a => a.promoParticipate && a.promoStatus === 'pending')
+      .forEach(a => {
+        const key = String(a.sellerUsername || '').toLowerCase();
+        if (!pendingMap.has(key)) {
+          pendingMap.set(key, {
+            username: a.sellerUsername,
+            kunya: a.sellerKunya || a.sellerUsername,
+            queueNumber: Number(a.promoQueueNumber || 999999),
+            requestedAt: Number(a.promoRequestedAt || a.createdAt || 0),
+            qrImage: a.promoQrImage || '',
+            shamcashId: a.promoShamcashId || '',
+            adsList: []
+          });
+        }
+        const grp = pendingMap.get(key);
+        grp.adsList.push(a);
+        const qn = Number(a.promoQueueNumber || 999999);
+        if (qn < grp.queueNumber) grp.queueNumber = qn;
+        if (a.promoQrImage) grp.qrImage = a.promoQrImage;
+        if (a.promoShamcashId) grp.shamcashId = a.promoShamcashId;
+      });
+    const pendingRequests = Array.from(pendingMap.values())
+      .sort((a, b) => (a.queueNumber - b.queueNumber) || (a.requestedAt - b.requestedAt));
 
-<div class="p-4 rounded-xl border space-y-3" style="border-color:rgba(245,158,11,.3);background:rgba(245,158,11,.06)">
-<h4 class="font-extrabold t1 text-xs flex items-center gap-2"><i class="fa-solid fa-database" style="color:#f59e0b"></i> ${t('Полный резервный бэкап платформы (JSON)')}</h4>
-<p class="text-xs t2 leading-relaxed">Выгрузка и восстановление всей базы данных платформы (объявления, пользователи, магазины, категории, акции, курсы, жалобы) в один клик.</p>
-<div class="grid grid-cols-2 gap-3 pt-2">
-<button onclick="exportFullDatabaseJSON()" class="py-3 px-4 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 active:scale-95" style="background:#f59e0b;color:#000"><i class="fa-solid fa-download"></i> ${t('Экспорт БД')}</button>
-<label class="py-3 px-4 rounded-xl text-xs font-extrabold text-white flex items-center justify-center gap-2 cursor-pointer active:scale-95" style="background:#4f46e5"><i class="fa-solid fa-upload"></i> ${t('Импорт БД')}<input type="file" accept=".json,.gz" onchange="importFullDatabaseJSON(event)" class="hidden"></label>
-</div>
-</div>
+    c.innerHTML = `
+    <div class="space-y-4">
+      <div class="p-4 rounded-xl border space-y-3" style="border-color:rgba(245,158,11,.3);background:rgba(245,158,11,.06)">
+        <h4 class="font-extrabold t1 text-xs flex items-center gap-2"><i class="fa-solid fa-gift text-amber-500"></i> Настройки акции</h4>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <label class="text-[10px] t2">Валюта выплаты
+            <select id="promo-cfg-currency" class="ig-input w-full px-2.5 py-2 text-xs mt-1">
+              <option value="USD" ${cfg.currency === 'USD' ? 'selected' : ''}>USD ($)</option>
+              <option value="SYP" ${cfg.currency === 'SYP' ? 'selected' : ''}>SYP (ل.س)</option>
+            </select>
+          </label>
+          <label class="text-[10px] t2">Сумма за 1 объявление
+            <input id="promo-cfg-amount" type="number" step="0.01" value="${cfg.rewardAmount}" class="ig-input w-full px-2.5 py-2 text-xs mt-1 font-bold">
+          </label>
+          <label class="text-[10px] t2">Максимум мест
+            <input id="promo-cfg-max" type="number" step="1" value="${cfg.maxWinners}" class="ig-input w-full px-2.5 py-2 text-xs mt-1 font-bold">
+          </label>
+        </div>
+<div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <label class="text-[10px] t2">Интервал сброса (часов)
+            <input id="promo-cfg-window-hours" type="number" min="1" max="24" step="1" value="${cfg.windowHours || 6}" class="ig-input w-full px-2.5 py-2 text-xs mt-1 font-bold">
+          </label>
+          <label class="text-[10px] t2">Лимит бонусов за интервал
+            <input id="promo-cfg-max-per-window" type="number" min="1" step="1" value="${cfg.maxPerWindow || 2}" class="ig-input w-full px-2.5 py-2 text-xs mt-1 font-bold">
+          </label>
+          <label class="text-[10px] t2">Дневной лимит выплат (чел./день)
+            <input id="promo-cfg-daily-limit" type="number" min="1" step="1" value="${cfg.dailyPayoutLimit || 10}" class="ig-input w-full px-2.5 py-2 text-xs mt-1 font-bold">
+          </label>
+        </div>
+        <button onclick="savePromoCampaignSettings()" class="w-full py-2 rounded-lg text-white font-bold text-xs bg-amber-500 active:scale-95 transition">Сохранить настройки акции</button>
+      </div>
 
-<div class="p-4 rounded-xl border space-y-3" style="border-color:rgba(239,68,68,.3);background:rgba(239,68,68,.06)">
-<h4 class="font-extrabold t1 text-xs flex items-center gap-2"><i class="fa-solid fa-broom" style="color:#ef4444"></i> ${t('Очистка неиспользуемых изображений')}</h4>
-<p class="text-xs t2 leading-relaxed">Сканирует бакет listings в Supabase Storage и навсегда удаляет файлы, которые не привязаны ни к одному объявлению или профилю.</p>
-<button onclick="cleanUnusedStorageImagesAdmin()" class="py-2.5 px-4 rounded-xl text-xs font-bold text-white flex items-center justify-center gap-2 shadow-sm transition active:scale-95" style="background:#ef4444">
-  <i class="fa-solid fa-trash-can"></i> Найти и удалить неиспользуемые фото
-</button>
-</div>
+      <div class="space-y-3">
+        <div class="flex items-center justify-between">
+          <h4 class="font-bold t1 text-sm"><i class="fa-solid fa-receipt text-amber-500"></i> Заявки на получение бонуса (${pendingRequests.length})</h4>
+          <span class="text-xs font-mono font-bold text-amber-400">Выплачено: ${winners.length} / ${cfg.maxWinners}</span>
+        </div>
+        <div class="space-y-2">
+${pendingRequests.length === 0 ? '<div class="text-center py-6 t2 bg-field rounded-xl border b-ig">Новых заявок на выплату нет</div>' : pendingRequests.map(g => {
+            const totalSum = +(g.adsList.length * (Number(cfg.rewardAmount) || 50)).toFixed(2);
+            return `
+            <div class="ig-card p-3.5 rounded-xl flex items-center justify-between gap-3">
+              <div class="min-w-0 space-y-1">
+                <div class="font-bold t1 text-xs truncate flex items-center gap-1.5 flex-wrap">
+                  <span class="px-2 py-0.5 rounded-md bg-amber-500 text-black font-black text-[11px] shrink-0">№${g.queueNumber === 999999 ? '?' : g.queueNumber}</span>
+                  <span>👤 ${g.kunya} (@${g.username})</span>
+                  <span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-mono text-[11px] font-bold">${totalSum} ${cfg.currency} (${g.adsList.length} объявл.)</span>
+                </div>
+                <div class="text-[11px] t2 truncate">📦 ${g.adsList.map(x => x.title).join(', ')}</div>
+                <div class="text-xs font-mono text-amber-400">QR / ShamCash ID: <b class="select-all">${g.shamcashId || 'Не указан'}</b></div>
+                ${g.qrImage ? `<div class="pt-1"><a href="${g.qrImage}" target="_blank" class="inline-flex items-center gap-1 text-[11px] text-blue-400 font-semibold underline"><i class="fa-solid fa-qrcode"></i> Посмотреть скриншот QR-кода</a></div>` : ''}
+              </div>
+              <button onclick="approvePromoBonus('${g.username}')" class="px-3.5 py-2 rounded-xl text-xs font-bold text-black bg-amber-500 hover:bg-amber-400 shrink-0 shadow">
+                ✅ Выплачено (${totalSum} ${cfg.currency})
+              </button>
+            </div>`;
+          }).join('')}
+        </div>
+      </div>
 
-<div class="p-4 rounded-xl border space-y-3">
-<h4 class="font-extrabold t1 text-xs flex items-center gap-2"><i class="fa-solid fa-list" style="color:#6b7280"></i> ${t('Журнал бэкапов')}</h4>
-<p class="text-xs t2">Список метаданных бэкапов, созданных администраторами. Можно воссоздать и скачать снимок или удалить запись из журнала.</p>
-<div id="admin-backup-list" class="space-y-2 pt-2">
-<div class="text-[12px] t2">Загрузка списка...</div>
-</div>
-</div>
-`;
-    renderBackupList(); 
+      <div class="space-y-2 pt-3 border-t b-ig">
+        <div class="text-xs font-bold t2 uppercase">Список победителей (публичный):</div>
+        <div class="space-y-1 max-h-60 overflow-y-auto pr-1">
+          ${winners.length === 0 ? '<div class="text-center py-4 t2">Пока никто не получил бонус</div>' : winners.map((w, idx) => `
+            <div class="flex items-center justify-between text-xs bg-field p-2.5 rounded-lg border b-ig">
+              <span class="font-bold t1">${idx + 1}. ${w.kunya || w.username}</span>
+              <span class="text-[10px] text-amber-400 font-mono">${w.amount} ${w.currency} • ${new Date(w.timestamp).toLocaleDateString()}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    </div>`;
   }
-  }/* ================= AD DETAIL & MODALS ================= */
+}
+
+window.savePromoCampaignSettings = function() {
+  PROMO_CAMPAIGN_CONFIG.currency = byId('promo-cfg-currency').value;
+  PROMO_CAMPAIGN_CONFIG.rewardAmount = parseFloat(byId('promo-cfg-amount').value) || 1;
+  PROMO_CAMPAIGN_CONFIG.maxWinners = parseInt(byId('promo-cfg-max').value, 10) || 100;
+  PROMO_CAMPAIGN_CONFIG.windowHours = Math.max(1, Math.min(24, parseInt(byId('promo-cfg-window-hours').value, 10) || 6));
+  PROMO_CAMPAIGN_CONFIG.maxPerWindow = Math.max(1, parseInt(byId('promo-cfg-max-per-window').value, 10) || 2);
+  PROMO_CAMPAIGN_CONFIG.dailyPayoutLimit = Math.max(1, parseInt(byId('promo-cfg-daily-limit').value, 10) || 10);
+  localStorage.setItem('bs_promo_campaign_config', JSON.stringify(PROMO_CAMPAIGN_CONFIG));
+  if (supabaseClient) {
+    supabaseClient.from('system_settings').upsert({ key: 'promo_campaign_config', value: PROMO_CAMPAIGN_CONFIG }).then();
+  }
+  if (typeof renderPromoWidget === 'function') renderPromoWidget();
+  showToast('Настройки акции успешно сохранены!', 'success');
+  renderAdminTabContent();
+};
+
+window.approvePromoBonus = function(usernameOrAdId) {
+  const key = String(usernameOrAdId || '').toLowerCase();
+  const userPendingAds = ads.filter(a =>
+    a.promoParticipate &&
+    a.promoStatus === 'pending' &&
+    (String(a.sellerUsername || '').toLowerCase() === key || a.id === usernameOrAdId)
+  );
+  if (!userPendingAds.length) return;
+
+  const firstAd = userPendingAds[0];
+  const totalSum = +(userPendingAds.length * (Number(PROMO_CAMPAIGN_CONFIG.rewardAmount) || 50)).toFixed(2);
+
+  userPendingAds.forEach(a => {
+    a.promoStatus = 'paid';
+    if (supabaseClient) {
+      supabaseClient.from('ads').update({ promo_status: 'paid' }).eq('id', a.id).then();
+    }
+  });
+  saveCachedAds();
+
+  let winners = [];
+  try { winners = JSON.parse(localStorage.getItem('bs_promo_winners') || '[]'); } catch(e) {}
+
+  winners.push({
+    username: firstAd.sellerUsername,
+    kunya: firstAd.sellerKunya || firstAd.sellerUsername,
+    amount: totalSum,
+    adsCount: userPendingAds.length,
+    currency: PROMO_CAMPAIGN_CONFIG.currency,
+    timestamp: Date.now()
+  });
+
+  try {
+    localStorage.setItem('bs_promo_winners', JSON.stringify(winners));
+  } catch(e) {}
+
+  if (supabaseClient) {
+    supabaseClient.from('system_settings').upsert({ key: 'promo_winners', value: winners }).then();
+  }
+
+  if (typeof renderPromoWidget === 'function') renderPromoWidget();
+  renderAdminTabContent();
+  showToast(`Выплата ${totalSum} ${PROMO_CAMPAIGN_CONFIG.currency} (${userPendingAds.length} объявл.) для @${firstAd.sellerUsername} подтверждена!`, 'success');
+};
+
+/* ================= AD DETAIL & MODALS ================= */
 
 function buildWhatsAppMessage(ad, inQ, rank) {
   const isAr = currentLang === 'ar';
@@ -1961,8 +2103,46 @@ const isDnd = !!currentUser.isDnd;
     const isTgUser = currentUser && (currentUser.uid?.startsWith('u_tg_') || currentUser.whatsapp?.startsWith('@') || currentUser.whatsapp?.startsWith('tg_'));
     const isPhoneVerified = !!(currentUser.phoneVerified || currentUser.phone_verified || isTgUser);
 
+const myEligiblePromoAd = myAds.find(a => a.promoEligible && !a.promoParticipate);
+    const myPendingPromoAds = myAds
+      .filter(a => a.promoParticipate && a.promoStatus === 'pending')
+      .sort((a, b) => Number(a.promoQueueNumber || 0) - Number(b.promoQueueNumber || 0));
+
     c.innerHTML = `
     <div class="space-y-3 pt-1">
+        ${myEligiblePromoAd ? `
+        <div class="p-3 rounded-2xl border border-amber-500/50 bg-amber-500/15 flex items-center justify-between gap-2 shadow-sm">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <i class="fa-solid fa-gift text-xl text-amber-400 animate-bounce shrink-0"></i>
+                <div class="min-w-0">
+                    <div class="text-xs font-bold text-amber-400">Доступен бонус за объявление!</div>
+                    <div class="text-[10px] t2 truncate">Отправьте QR-код ShamCash и займите очередь на выплату</div>
+                </div>
+            </div>
+            <button onclick="openPromoClaimModal('${myEligiblePromoAd.id}')" class="px-3 py-1.5 rounded-xl text-xs font-bold text-black bg-amber-500 hover:bg-amber-400 active:scale-95 transition shrink-0 shadow">
+                Получить
+            </button>
+        </div>` : ''}
+
+${myPendingPromoAds.length > 0 ? (() => {
+            const pCfg = (typeof PROMO_CAMPAIGN_CONFIG !== 'undefined' && PROMO_CAMPAIGN_CONFIG) ? PROMO_CAMPAIGN_CONFIG : { currency: 'SYP', rewardAmount: 50 };
+            const totalPendingSum = +(myPendingPromoAds.length * (Number(pCfg.rewardAmount) || 50)).toFixed(2);
+            const myQueueNum = Math.min(...myPendingPromoAds.map(a => Number(a.promoQueueNumber || 999999)));
+            return `
+        <div class="p-3 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+                <div class="text-xs font-bold text-emerald-400 flex items-center gap-1.5">
+                    <i class="fa-solid fa-clock"></i> Ваша выплата в очереди:
+                </div>
+                <span class="px-2 py-0.5 rounded bg-amber-500 text-black font-black text-[11px] shrink-0">Очередь №${myQueueNum === 999999 ? '?' : myQueueNum}</span>
+            </div>
+            <div class="flex items-center justify-between text-xs bg-field px-2.5 py-2 rounded-lg border b-ig">
+                <span class="t1 font-semibold">Объявлений: <b>${myPendingPromoAds.length}</b> (1 общая выплата)</span>
+                <span class="font-mono font-black text-amber-400">${totalPendingSum} ${pCfg.currency}</span>
+            </div>
+        </div>`;
+        })() : ''}
+
         ${!isPhoneVerified ? `
         <!-- Плашка-уведомление о необходимости верификации WhatsApp -->
         <div class="p-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 flex items-center justify-between gap-2 shadow-sm">
@@ -2321,7 +2501,7 @@ function openAdminPanel() {
 
 function switchAdminTab(tab) { 
   SYSTEM_CONFIG.adminTab = tab; 
-  ['overview', 'shops', 'users', 'ads', 'reports', 'archive', 'cats', 'rates', 'marquee', 'backup', 'finance', 'payments', 'tx'].forEach(t => { 
+  ['overview', 'shops', 'users', 'ads', 'reports', 'archive', 'cats', 'rates', 'marquee', 'backup', 'finance', 'payments', 'tx', 'promo'].forEach(t => {
     const b = byId(`atab-${t}`); 
     if (b) { 
       b.style.borderBottomColor = t === tab ? '#0095f6' : 'transparent'; 

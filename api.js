@@ -60,9 +60,16 @@ desc: (a.desc || '').slice(0, 300),
       sellerWhatsapp: a.sellerWhatsapp,
       status: a.status,
       createdAt: a.createdAt,
-      queue: a.queue || [],
+queue: a.queue || [],
       likes: a.likes || [],
-      views: a.views || 0
+      views: a.views || 0,
+      promoEligible: !!a.promoEligible,
+      promoParticipate: !!a.promoParticipate,
+      promoStatus: a.promoStatus || '',
+      promoQueueNumber: a.promoQueueNumber || null,
+      promoRequestedAt: a.promoRequestedAt || null,
+      promoQrImage: a.promoQrImage || '',
+      promoShamcashId: a.promoShamcashId || ''
     }));
     localStorage.setItem('bs_cached_ads', JSON.stringify(optimizedCache));
   } catch (e) {
@@ -513,15 +520,26 @@ async function initSupabaseSync() {
   try {
     const isPrivileged = currentUser && (currentUser.role === 'ADMIN' || currentUser.role === 'SUPERUSER');
 
-const [usersRes, adsFirstChunkRes, combosRes, catsRes, reportsRes, marqueeRes, topupRes] = await Promise.all([
+const [usersRes, adsFirstChunkRes, combosRes, catsRes, reportsRes, marqueeRes, topupRes, promoCfgRes, promoWinRes] = await Promise.all([
       supabaseClient.from('users').select('*'),
       supabaseClient.from('ads').select('id, title, category, store_category, region, city, is_women_only, is_free, is_negotiable, price, old_price, currency, description, link, images, image, lat, lng, seller_username, seller_uid, seller_kunya, seller_whatsapp, status, created_at, likes, views').order('created_at', { ascending: false }).range(0, 19),
       supabaseClient.from('combos').select('*'),
       supabaseClient.from('categories').select('*'),
       isPrivileged ? supabaseClient.from('reports').select('*') : Promise.resolve({ data: [] }),
       supabaseClient.from('system_settings').select('value').eq('key', 'marquee_settings').maybeSingle(),
-      (typeof loadTopupRequestsFromServer === 'function' ? loadTopupRequestsFromServer() : Promise.resolve({ data: null }))
+      (typeof loadTopupRequestsFromServer === 'function' ? loadTopupRequestsFromServer() : Promise.resolve({ data: null })),
+      supabaseClient.from('system_settings').select('value').eq('key', 'promo_campaign_config').maybeSingle(),
+      supabaseClient.from('system_settings').select('value').eq('key', 'promo_winners').maybeSingle()
     ]);
+
+if (promoCfgRes && promoCfgRes.data && promoCfgRes.data.value) {
+      PROMO_CAMPAIGN_CONFIG = Object.assign(PROMO_CAMPAIGN_CONFIG, promoCfgRes.data.value);
+      try { localStorage.setItem('bs_promo_campaign_config', JSON.stringify(PROMO_CAMPAIGN_CONFIG)); } catch(e) {}
+    }
+if (promoWinRes && promoWinRes.data && Array.isArray(promoWinRes.data.value)) {
+      try { localStorage.setItem('bs_promo_winners', JSON.stringify(promoWinRes.data.value)); } catch(e) {}
+    }
+if (typeof renderPromoWidget === 'function') renderPromoWidget();
 
 if (topupRes && topupRes.data && topupRes.data.value) {
       TOPUP_REQUESTS = { ...TOPUP_REQUESTS, ...topupRes.data.value };

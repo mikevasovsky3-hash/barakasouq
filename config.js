@@ -34,6 +34,20 @@ try {
   if (savedBackups) BACKUPS_META = JSON.parse(savedBackups);
 } catch(e) {}
 
+let PROMO_CAMPAIGN_CONFIG = {
+  enabled: true,
+  currency: 'SYP',
+  rewardAmount: 50,
+  maxWinners: 100,
+  windowHours: 6,
+  maxPerWindow: 2,
+  dailyPayoutLimit: 10
+};
+try {
+  const savedPromo = localStorage.getItem('bs_promo_campaign_config');
+  if (savedPromo) PROMO_CAMPAIGN_CONFIG = Object.assign(PROMO_CAMPAIGN_CONFIG, JSON.parse(savedPromo));
+} catch(e) {}
+
 let MASTER_FREE_MODE = localStorage.getItem('bs_master_free_mode') === 'true';
 let MASTER_FREE_CONFIG = {
   enabled: false,

@@ -210,10 +210,25 @@ const currentMarqueeRaw = MARQUEE_SETTINGS.text || localStorage.getItem(MARQUEE_
     updateMarqueeText(currentMarqueeRaw);
   }
   
+// Проверяем, участвует ли пользователь в акции или может получить бонус
+  let hasPromoNotification = false;
+  try {
+    if (currentUser) {
+      const myAdsPromo = ads.filter(a =>
+        a.sellerUsername &&
+        a.sellerUsername.toLowerCase() === currentUser.username.toLowerCase() &&
+        ((a.promoEligible && !a.promoParticipate) || (a.promoParticipate && a.promoStatus === 'pending'))
+      );
+      if (myAdsPromo.length > 0) hasPromoNotification = true;
+    }
+  } catch(e) {}
+
+  const indicatorHtml = hasPromoNotification ? `<span class="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-red-500 border-2 border-black animate-pulse z-20"></span>` : '';
+
   const avHtml = (currentUser && currentUser.avatar) ? `<img src="${currentUser.avatar}" class="w-full h-full object-cover">` : `<i class="fa-solid fa-user text-xs t2"></i>`;
   const sp = byId('sb-profile'), bp = byId('bn-profile-ic');
-  if (sp) { sp.querySelector('.nav-ic').innerHTML = `<span class="w-6 h-6 rounded-full overflow-hidden border b-ig bg-field flex items-center justify-center" style="${active === 'profile' ? 'border-color:#f59e0b' : ''}">${avHtml}</span>`; sp.classList.toggle('font-bold', active === 'profile'); }
-  if (bp) { bp.innerHTML = avHtml; if (active === 'profile') bp.style.borderColor = '#f59e0b'; else bp.style.borderColor = ''; }
+  if (sp) { sp.querySelector('.nav-ic').innerHTML = `<span class="relative w-6 h-6 rounded-full overflow-hidden border b-ig bg-field flex items-center justify-center" style="${active === 'profile' ? 'border-color:#f59e0b' : ''}">${indicatorHtml}${avHtml}</span>`; sp.classList.toggle('font-bold', active === 'profile'); }
+  if (bp) { bp.innerHTML = `<span class="relative w-full h-full block">${indicatorHtml}${avHtml}</span>`; if (active === 'profile') bp.style.borderColor = '#f59e0b'; else bp.style.borderColor = ''; }
 }
 
 const AD_STALE_DAYS = 30;    // через месяц: предупреждение «возможно не актуально»
@@ -1106,6 +1121,12 @@ var extLink = (byId('ad-external-link')?.value || '').trim();
     }));
   } catch(err) {}
 
+const promoEnabled = typeof PROMO_CAMPAIGN_CONFIG !== 'undefined' && PROMO_CAMPAIGN_CONFIG && PROMO_CAMPAIGN_CONFIG.enabled;
+  const promoWin = typeof getPromoWindowInfo === 'function' ? getPromoWindowInfo(postingUser.username) : { canParticipate: false };
+  if (promoEnabled && promoWin.canParticipate) {
+    newAd.promoEligible = true;
+  }
+
   ads.unshift(newAd);
   saveCachedAds();
 
@@ -1115,8 +1136,13 @@ var extLink = (byId('ad-external-link')?.value || '').trim();
   currentPage = 1;
   renderCategoryPills();
   renderAds();
+  updateNavState();
 
   showToast('Объявление успешно опубликовано!', 'success');
+
+  if (newAd.promoEligible && typeof openPromoClaimModal === 'function') {
+    setTimeout(() => openPromoClaimModal(newAd.id), 300);
+  }
 }
 
 function openEditAdModal(adId) {
@@ -2936,7 +2962,7 @@ window.adminPanelBack = function () {
 
 window.switchAdminTab = function (tab) {
   SYSTEM_CONFIG.adminTab = tab;
-  ['overview', 'shops', 'users', 'ads', 'reports', 'archive', 'cats', 'rates', 'marquee', 'backup', 'finance', 'payments', 'tx'].forEach(function (name) {
+  ['overview', 'shops', 'users', 'ads', 'reports', 'archive', 'cats', 'rates', 'marquee', 'backup', 'finance', 'payments', 'tx', 'promo'].forEach(function (name) {
     const b = byId('atab-' + name);
     if (!b) return;
     const active = name === tab;
@@ -2961,3 +2987,290 @@ window.openAdminPanel = function () {
   openModal('modal-admin-panel');
   switchAdminTab(SYSTEM_CONFIG.adminTab || 'overview');
 };
+
+function getPromoWindowInfo(username) {
+  const cfg = (typeof PROMO_CAMPAIGN_CONFIG !== 'undefined' && PROMO_CAMPAIGN_CONFIG)
+    ? PROMO_CAMPAIGN_CONFIG
+    : { currency: 'SYP', rewardAmount: 50, maxWinners: 100, windowHours: 6, maxPerWindow: 2 };
+
+  const windowHours = Math.max(1, Math.min(24, Number(cfg.windowHours) || 6));
+  const maxPerWindow = Math.max(1, Number(cfg.maxPerWindow) || 2);
+
+  const now = new Date();
+  const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const windowMs = windowHours * 60 * 60 * 1000;
+  const windowIndex = Math.floor((now.getTime() - dayStart) / windowMs);
+  const windowStart = dayStart + windowIndex * windowMs;
+  const windowEnd = Math.min(dayStart + 24 * 60 * 60 * 1000, windowStart + windowMs);
+
+  const startHourNum = Math.floor((windowStart - dayStart) / 3600000);
+  const endHourNum = Math.floor((windowEnd - dayStart) / 3600000);
+  const startLabel = String(startHourNum).padStart(2, '0') + ':00';
+  const endLabel = String(endHourNum === 24 ? 0 : endHourNum).padStart(2, '0') + ':00';
+
+  const msLeft = Math.max(0, windowEnd - now.getTime());
+  const hLeft = Math.floor(msLeft / 3600000);
+  const mLeft = Math.floor((msLeft % 3600000) / 60000);
+  const resetInText = hLeft > 0 ? `${hLeft} ч ${mLeft} мин` : `${mLeft} мин`;
+
+  let used = 0;
+  if (username && typeof ads !== 'undefined' && Array.isArray(ads)) {
+    const uname = String(username).toLowerCase();
+    used = ads.filter(a => {
+      if (!a.sellerUsername || a.sellerUsername.toLowerCase() !== uname) return false;
+      if (!a.promoParticipate) return false;
+      const ts = Number(a.promoRequestedAt || a.createdAt || 0);
+      return ts >= windowStart && ts < windowEnd;
+    }).length;
+  }
+
+  const remaining = Math.max(0, maxPerWindow - used);
+  return {
+    windowHours,
+    maxPerWindow,
+    windowStart,
+    windowEnd,
+    windowLabel: `${startLabel}–${endLabel}`,
+    resetInText,
+    used,
+    remaining,
+    canParticipate: remaining > 0
+  };
+}
+
+function getDailyPayoutLimitInfo() {
+  const cfg = (typeof PROMO_CAMPAIGN_CONFIG !== 'undefined' && PROMO_CAMPAIGN_CONFIG)
+    ? PROMO_CAMPAIGN_CONFIG
+    : { dailyPayoutLimit: 10 };
+  const limit = Math.max(1, Number(cfg.dailyPayoutLimit) || 10);
+
+  const now = new Date();
+  const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+
+  let winners = [];
+  try {
+    winners = JSON.parse(localStorage.getItem('bs_promo_winners') || '[]');
+  } catch(e) {}
+
+const paidToday = winners.filter(w => Number(w.timestamp || 0) >= dayStart).length;
+  const pendingUsersToday = new Set(
+    (typeof ads !== 'undefined' && Array.isArray(ads))
+      ? ads
+          .filter(a => a.promoParticipate && a.promoStatus === 'pending' && Number(a.promoRequestedAt || a.createdAt || 0) >= dayStart)
+          .map(a => String(a.sellerUsername || '').toLowerCase())
+          .filter(Boolean)
+      : []
+  );
+  const pendingToday = pendingUsersToday.size;
+
+  const usedToday = paidToday + pendingToday;
+  const leftToday = Math.max(0, limit - usedToday);
+
+  return {
+    limit,
+    paidToday,
+    pendingToday,
+    usedToday,
+    leftToday,
+    canWithdrawToday: leftToday > 0
+  };
+}
+
+function renderPromoWidget() {
+  const slotsLeftEl = byId('promo-slots-left');
+  const slotsMaxEl = byId('promo-slots-max');
+  const rewardBadgeEl = byId('promo-reward-badge');
+  const progressBarEl = byId('promo-progress-bar');
+  const winnersListEl = byId('promo-winners-ticker');
+  const totalWinnersEl = byId('promo-total-winners');
+  const widgetBox = byId('promo-widget-box');
+
+  let winners = [];
+  try {
+    winners = JSON.parse(localStorage.getItem('bs_promo_winners') || '[]');
+  } catch(e) {}
+
+  const cfg = (typeof PROMO_CAMPAIGN_CONFIG !== 'undefined' && PROMO_CAMPAIGN_CONFIG)
+    ? PROMO_CAMPAIGN_CONFIG
+    : { currency: 'SYP', rewardAmount: 50, maxWinners: 100, windowHours: 6, maxPerWindow: 2, dailyPayoutLimit: 10 };
+  const maxSlots = Number(cfg.maxWinners) || 100;
+  const taken = winners.length;
+  const left = Math.max(0, maxSlots - taken);
+  const percent = Math.min(100, Math.round((taken / maxSlots) * 100));
+
+  if (slotsLeftEl) slotsLeftEl.innerText = left;
+  if (slotsMaxEl) slotsMaxEl.innerText = maxSlots;
+  if (rewardBadgeEl) rewardBadgeEl.innerText = `${cfg.rewardAmount} ${cfg.currency}`;
+  if (progressBarEl) progressBarEl.style.width = `${percent}%`;
+  if (totalWinnersEl) totalWinnersEl.innerText = `${taken} участников`;
+
+  if (widgetBox) {
+    widgetBox.classList.toggle('opacity-75', taken >= maxSlots);
+    const winInfoEl = byId('promo-window-info');
+    const noteEl = byId('promo-security-note');
+    const winInfo = getPromoWindowInfo(currentUser ? currentUser.username : null);
+    const dailyInfo = getDailyPayoutLimitInfo();
+
+    if (winInfoEl) {
+      winInfoEl.innerHTML = `
+        <div class="flex items-center justify-between flex-wrap gap-1">
+          <span><i class="fa-regular fa-clock text-amber-400"></i> Лимит: <b class="t1">${winInfo.maxPerWindow}</b> бонуса каждые <b class="t1">${winInfo.windowHours} ч.</b> (окно ${winInfo.windowLabel})</span>
+          <span>${currentUser ? `Ваши: <b class="${winInfo.remaining > 0 ? 'text-emerald-400' : 'text-red-400'}">${winInfo.used} / ${winInfo.maxPerWindow}</b> • ` : ''}Сброс через <b class="text-amber-400 font-mono">${winInfo.resetInText}</b></span>
+        </div>
+        <div class="flex items-center justify-between flex-wrap gap-1 pt-1 border-t b-ig">
+          <span><i class="fa-solid fa-wallet text-emerald-400"></i> Вывод доступен сразу после публикации • Сегодня свободно выплат: <b class="${dailyInfo.leftToday > 0 ? 'text-emerald-400' : 'text-red-400'} font-mono">${dailyInfo.leftToday} из ${dailyInfo.limit}</b></span>
+        </div>
+      `;
+    }
+
+    if (noteEl) {
+      noteEl.innerHTML = `
+        <i class="fa-solid fa-shield-halved text-amber-400 mt-0.5 shrink-0"></i>
+        <span>Дневной лимит выплат (${dailyInfo.limit} чел./день) установлен для безопасности, чтобы кошелёк ShamCash администратора не заблокировали из-за частых переводов. Если лимит на сегодня исчерпан — вы сможете вывести бонус завтра.</span>
+      `;
+    }
+  }
+
+  if (winnersListEl) {
+    if (!winners.length) {
+      winnersListEl.innerHTML = `<div class="text-[11px] t2 italic text-center py-1">Будьте первым, кто получит бонус!</div>`;
+    } else {
+      winnersListEl.innerHTML = winners.slice(-10).reverse().map(w => `
+        <div class="flex items-center justify-between text-xs bg-field px-2.5 py-1 rounded-lg border b-ig">
+          <span class="font-bold t1 flex items-center gap-1.5">
+            <i class="fa-solid fa-circle-check text-emerald-500 text-[10px]"></i> 
+            <span>${w.kunya || w.username}</span>
+          </span>
+          <span class="text-[10px] text-amber-400 font-bold">+${w.amount || cfg.rewardAmount} ${w.currency || cfg.currency} 🎉</span>
+        </div>
+      `).join('');
+    }
+  }
+}
+
+function getNextPromoQueueNumber() {
+  let seq = parseInt(localStorage.getItem('bs_promo_queue_seq') || '0', 10) || 0;
+  if (typeof ads !== 'undefined' && Array.isArray(ads)) {
+    ads.forEach(a => {
+      const qn = Number(a.promoQueueNumber || 0);
+      if (qn > seq) seq = qn;
+    });
+  }
+  const nextNum = seq + 1;
+  try { localStorage.setItem('bs_promo_queue_seq', String(nextNum)); } catch(e) {}
+  return nextNum;
+}
+
+window.openPromoClaimModal = function(adId) {
+  const ad = ads.find(a => a.id === adId);
+  if (!ad) return;
+  const cfg = (typeof PROMO_CAMPAIGN_CONFIG !== 'undefined' && PROMO_CAMPAIGN_CONFIG)
+    ? PROMO_CAMPAIGN_CONFIG
+    : { currency: 'SYP', rewardAmount: 50 };
+
+  if (byId('promo-claim-ad-id')) byId('promo-claim-ad-id').value = ad.id;
+  if (byId('promo-claim-qr-data')) byId('promo-claim-qr-data').value = '';
+  if (byId('promo-claim-shamcash-id')) byId('promo-claim-shamcash-id').value = '';
+  if (byId('promo-claim-file-label')) byId('promo-claim-file-label').innerText = 'Загрузить фото QR-кода';
+  if (byId('promo-claim-qr-preview-box')) byId('promo-claim-qr-preview-box').classList.add('hidden');
+  if (byId('promo-claim-reward-text')) byId('promo-claim-reward-text').innerText = `${cfg.rewardAmount} ${cfg.currency}`;
+
+  openModal('modal-promo-claim');
+};
+
+window.handlePromoQrFileSelect = function(e) {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    const img = new Image();
+    img.onload = () => {
+      const maxDim = 480;
+      let w = img.width, h = img.height;
+      if (w > h && w > maxDim) { h = Math.round(h * maxDim / w); w = maxDim; }
+      else if (h >= w && h > maxDim) { w = Math.round(w * maxDim / h); h = maxDim; }
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
+      if (byId('promo-claim-qr-data')) byId('promo-claim-qr-data').value = dataUrl;
+      if (byId('promo-claim-qr-preview-img')) byId('promo-claim-qr-preview-img').src = dataUrl;
+      if (byId('promo-claim-qr-preview-box')) byId('promo-claim-qr-preview-box').classList.remove('hidden');
+      if (byId('promo-claim-file-label')) byId('promo-claim-file-label').innerText = 'QR-код загружен ✓';
+    };
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+};
+
+window.submitPromoClaim = function(e) {
+  e.preventDefault();
+  const adId = byId('promo-claim-ad-id')?.value;
+  const qrData = byId('promo-claim-qr-data')?.value || '';
+  const shamId = (byId('promo-claim-shamcash-id')?.value || '').trim();
+
+  if (!qrData && !shamId) {
+    showToast('Загрузите скриншот QR-кода или укажите ID ShamCash', 'warning');
+    return;
+  }
+
+  const ad = ads.find(a => a.id === adId);
+  if (!ad) return;
+
+  const winInfo = getPromoWindowInfo(currentUser ? currentUser.username : ad.sellerUsername);
+  if (!winInfo.canParticipate) {
+    showToast(`Лимит (${winInfo.maxPerWindow} за ${winInfo.windowHours} ч.) исчерпан. Сброс через ${winInfo.resetInText}`, 'warning');
+    closeModal('modal-promo-claim');
+    return;
+  }
+
+const sellerKey = String(ad.sellerUsername || (currentUser ? currentUser.username : '')).toLowerCase();
+  const existingPending = ads.filter(a =>
+    a.promoParticipate &&
+    a.promoStatus === 'pending' &&
+    String(a.sellerUsername || '').toLowerCase() === sellerKey
+  );
+  const queueNum = existingPending.length > 0
+    ? Math.min(...existingPending.map(a => Number(a.promoQueueNumber || 999999)))
+    : getNextPromoQueueNumber();
+
+  ad.promoParticipate = true;
+  ad.promoEligible = false;
+  ad.promoStatus = 'pending';
+  ad.promoQueueNumber = queueNum;
+  ad.promoRequestedAt = Date.now();
+  ad.promoQrImage = qrData;
+  ad.promoShamcashId = shamId;
+
+  const totalCount = existingPending.length + 1;
+  const cfg = (typeof PROMO_CAMPAIGN_CONFIG !== 'undefined' && PROMO_CAMPAIGN_CONFIG)
+    ? PROMO_CAMPAIGN_CONFIG
+    : { currency: 'SYP', rewardAmount: 50 };
+  const totalSum = +(totalCount * (Number(cfg.rewardAmount) || 50)).toFixed(2);
+
+  saveCachedAds();
+  closeModal('modal-promo-claim');
+  updateNavState();
+  renderPromoWidget();
+
+  if (totalCount > 1) {
+    showToast(`Добавлено к вашей выплате (Очередь №${queueNum})! Итого к выводу: ${totalSum} ${cfg.currency} за ${totalCount} объявл.`, 'success');
+  } else {
+    showToast(`Заявка принята! Ваш номер в очереди: №${queueNum}. Ожидайте выплаты.`, 'success');
+  }
+};
+
+window.togglePromoDetails = function() {
+  const details = byId('promo-details-collapse');
+  const chev = byId('promo-toggle-chevron');
+  if (!details) return;
+  const isHidden = details.classList.contains('hidden');
+  details.classList.toggle('hidden', !isHidden);
+  if (chev) chev.style.transform = isHidden ? 'rotate(180deg)' : 'rotate(0deg)';
+};
+
+window.addEventListener('DOMContentLoaded', () => {
+  setTimeout(renderPromoWidget, 150);
+  setInterval(renderPromoWidget, 60000);
+});

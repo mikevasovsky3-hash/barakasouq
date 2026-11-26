@@ -448,6 +448,50 @@ html.is-desktop #admin-tab-content .ig-card button.w-8.h-8[title]::after{content
 <!-- ============ MAIN FEED ============ -->
 <main class="lg:ml-[73px] xl:ml-[244px] pt-[68px] lg:pt-6 pb-16 lg:pb-6 px-3 sm:px-8">
 <div class="max-w-[1600px] mx-auto space-y-4">
+<!-- ВИДЖЕТ ЛИМИТИРОВАННОЙ АКЦИИ НА ГЛАВНОЙ -->
+<div id="promo-widget-box" class="ig-card rounded-2xl p-3 space-y-2 border border-amber-500/40 bg-gradient-to-br from-amber-500/10 via-transparent to-transparent mb-4">
+  <div onclick="togglePromoDetails()" class="flex items-center justify-between gap-2 cursor-pointer select-none">
+    <div class="flex items-center gap-2 min-w-0">
+      <div class="w-8 h-8 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center text-sm font-bold border border-amber-500/30 shrink-0">
+        <i class="fa-solid fa-fire animate-pulse"></i>
+      </div>
+      <div class="min-w-0">
+        <div class="text-xs font-black t1 uppercase tracking-wider truncate">Акция: бонус за объявление</div>
+        <div class="text-[10px] text-amber-400 font-semibold truncate">Награда: <b id="promo-reward-badge">...</b> • Осталось: <b id="promo-slots-left">100</b> из <b id="promo-slots-max">100</b></div>
+      </div>
+    </div>
+    <div class="flex items-center gap-1.5 shrink-0">
+      <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">Активно</span>
+      <button type="button" aria-label="Подробнее об акции" class="w-7 h-7 rounded-lg bg-field border b-ig flex items-center justify-center t2 hover:text-amber-400 transition">
+        <i id="promo-toggle-chevron" class="fa-solid fa-chevron-down text-xs transition-transform duration-200"></i>
+      </button>
+    </div>
+  </div>
+
+  <!-- Прогресс-бар -->
+  <div class="w-full h-1.5 rounded-full bg-field overflow-hidden border b-ig">
+    <div id="promo-progress-bar" class="h-full bg-gradient-to-r from-amber-500 to-emerald-500 transition-all duration-500" style="width: 0%"></div>
+  </div>
+
+  <!-- Скрытые подробности (раскрываются по клику) -->
+  <div id="promo-details-collapse" class="hidden space-y-2 pt-2 border-t b-ig">
+    <div id="promo-window-info" class="space-y-1.5 text-[10px] t2 bg-field px-2.5 py-2 rounded-lg border b-ig"></div>
+
+    <!-- Список тех, кто уже получил -->
+    <div class="space-y-1.5">
+      <div class="text-[10px] t2 font-bold uppercase tracking-wide flex items-center justify-between">
+        <span>🎉 Уже получили бонус:</span>
+        <span id="promo-total-winners" class="text-amber-400 font-mono">0 участников</span>
+      </div>
+      <div id="promo-winners-ticker" class="max-h-24 overflow-y-auto space-y-1 pr-1 text-xs modal-scroll-body">
+        <div class="text-[11px] t2 italic text-center py-1">Будьте первым, кто получит бонус!</div>
+      </div>
+    </div>
+
+    <div id="promo-security-note" class="text-[10px] t2 leading-snug pt-1.5 border-t b-ig flex items-start gap-1.5 opacity-80"></div>
+  </div>
+</div>
+
 <div class="ig-card rounded-xl px-2 py-3">
 <div id="categories-container" class="flex items-start gap-3 overflow-x-auto no-scrollbar px-1"></div>
 </div>
@@ -1283,6 +1327,7 @@ html.is-desktop #admin-tab-content .ig-card button.w-8.h-8[title]::after{content
 <button id="atab-rates" onclick="switchAdminTab('rates')" class="admin-tab-btn admin-extra-tab py-3 whitespace-nowrap"><i class="fa-solid fa-money-bill-transfer admin-tab-ic"></i><span>Курсы валют</span></button>
 <button id="atab-marquee" onclick="switchAdminTab('marquee')" class="admin-tab-btn admin-extra-tab py-3 whitespace-nowrap"><i class="fa-solid fa-text-width admin-tab-ic"></i><span>Бегущая строка</span></button>
 <button id="atab-backup" onclick="switchAdminTab('backup')" class="admin-tab-btn admin-extra-tab py-3 whitespace-nowrap"><i class="fa-solid fa-database admin-tab-ic"></i><span>Бэкап БД</span></button>
+<button id="atab-promo" onclick="switchAdminTab('promo')" class="admin-tab-btn admin-extra-tab py-3 whitespace-nowrap"><i class="fa-solid fa-gift admin-tab-ic" style="color:#f59e0b"></i><span>Акция (бонусы)</span></button>
 </div>
 <div id="admin-tab-content" class="p-5 overflow-y-auto flex-1 space-y-4 text-sm modal-scroll-body"></div>
 </div>
@@ -1349,6 +1394,49 @@ html.is-desktop #admin-tab-content .ig-card button.w-8.h-8[title]::after{content
 <label class="block text-xs font-semibold t2">Назначение платежа<input id="transfer-note" type="text" maxlength="120" class="ig-input w-full px-3 py-2.5 mt-1" placeholder="Например, оплата товара"></label>
 <button onclick="transferShamCash()" class="ig-btn w-full py-2.5 text-sm font-bold"><i class="fa-solid fa-paper-plane"></i> Отправить оплату</button>
 </div>
+</div>
+
+<!-- ============ PROMO BONUS CLAIM MODAL ============ -->
+<div id="modal-promo-claim" class="fixed inset-0 z-50 ig-modal-blur hidden flex items-center justify-center p-4">
+  <div class="ig-sheet w-full max-w-sm rounded-2xl p-6 relative space-y-4 max-h-[92vh] overflow-y-auto modal-scroll-body">
+    <button type="button" aria-label="Закрыть" onclick="closeModal('modal-promo-claim')" class="absolute top-3 left-3 app-back bg-field border b-ig" title="Назад"><i class="fa-solid fa-arrow-left"></i></button>
+    <div class="text-center pt-4 space-y-1">
+      <div class="w-12 h-12 rounded-2xl bg-amber-500/15 text-amber-400 flex items-center justify-center text-2xl mx-auto border border-amber-500/30">
+        <i class="fa-solid fa-gift"></i>
+      </div>
+      <h3 class="text-base font-bold t1">Получить бонус <span id="promo-claim-reward-text" class="text-amber-400">50 SYP</span></h3>
+      <p class="text-xs t2">Отправьте скриншот QR-кода ShamCash (его увидит только администратор). Вы автоматически получите номер в очереди на выплату.</p>
+    </div>
+
+    <form onsubmit="submitPromoClaim(event)" class="space-y-3">
+      <input type="hidden" id="promo-claim-ad-id">
+      <input type="hidden" id="promo-claim-qr-data">
+
+      <div>
+        <label class="block text-xs font-bold t1 mb-1">Скриншот QR-кода ShamCash *</label>
+        <label for="promo-claim-qr-file" class="w-full py-3 px-4 rounded-xl border b-ig bg-field hover:bg-ig flex items-center justify-center gap-2 cursor-pointer transition text-xs font-semibold t1">
+          <i class="fa-solid fa-qrcode text-amber-400 text-base"></i>
+          <span id="promo-claim-file-label">Загрузить фото QR-кода</span>
+        </label>
+        <input type="file" id="promo-claim-qr-file" accept="image/jpeg,image/png,image/webp" onchange="handlePromoQrFileSelect(event)" style="display:none !important">
+        <div id="promo-claim-qr-preview-box" class="hidden mt-2 flex justify-center">
+          <img id="promo-claim-qr-preview-img" src="" alt="QR" class="w-36 h-36 object-contain rounded-xl border b-ig bg-white p-1">
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-xs t2 mb-1">Или ID счёта ShamCash (необязательно)</label>
+        <input type="text" id="promo-claim-shamcash-id" placeholder="Вставьте ID счёта..." class="ig-input w-full px-3 py-2.5 text-xs font-mono">
+      </div>
+
+      <button type="submit" id="promo-claim-submit-btn" class="w-full py-3 rounded-xl text-black font-bold text-xs bg-amber-500 hover:bg-amber-400 active:scale-95 transition shadow-md">
+        Встать в очередь на выплату
+      </button>
+      <button type="button" onclick="closeModal('modal-promo-claim')" class="w-full py-2 text-xs t2 hover:text-white">
+        Отказаться / позже
+      </button>
+    </form>
+  </div>
 </div>
 
 <!-- ============ FOOTER ============ -->
