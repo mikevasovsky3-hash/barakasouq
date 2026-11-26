@@ -349,13 +349,21 @@ desc: a.description || a.desc || '',
     sellerUid: a.seller_uid || owner?.uid || '',
     sellerKunya: a.seller_kunya || owner?.kunya || owner?.username || '',
     sellerWhatsapp: a.seller_whatsapp || owner?.whatsapp || '',
-    status: a.status || 'ACTIVE',
+status: a.status || 'ACTIVE',
     createdAt: Number(a.created_at) || Date.now(),
     queue: Array.isArray(a.queue) ? a.queue : [],
     likes: Array.isArray(a.likes) ? a.likes : [],
-    views: Number(a.views || 0)
+    views: Number(a.views || 0),
+promoEligible: !!a.promo_eligible,
+    promoParticipate: !!a.promo_participate,
+    promoStatus: a.promo_status || '',
+    promoQueueNumber: a.promo_queue_number || null,
+    promoRequestedAt: a.promo_requested_at ? Number(a.promo_requested_at) : null,
+    promoShamcashId: a.promo_shamcash_id || '',
+    promoQrImage: a.promo_qr_image || ''
   };
 }
+
 
 async function startBackgroundDualClutchSync(startOffset = 20, chunkSize = 20) {
   if (isBackgroundSyncActive || !supabaseClient) return;
@@ -522,7 +530,7 @@ async function initSupabaseSync() {
 
 const [usersRes, adsFirstChunkRes, combosRes, catsRes, reportsRes, marqueeRes, topupRes, promoCfgRes, promoWinRes] = await Promise.all([
       supabaseClient.from('users').select('*'),
-      supabaseClient.from('ads').select('id, title, category, store_category, region, city, is_women_only, is_free, is_negotiable, price, old_price, currency, description, link, images, image, lat, lng, seller_username, seller_uid, seller_kunya, seller_whatsapp, status, created_at, likes, views').order('created_at', { ascending: false }).range(0, 19),
+      supabaseClient.from('ads').select('id, title, category, store_category, region, city, is_women_only, is_free, is_negotiable, price, old_price, currency, description, link, images, image, lat, lng, seller_username, seller_uid, seller_kunya, seller_whatsapp, status, created_at, likes, views, promo_eligible, promo_participate, promo_status, promo_queue_number, promo_requested_at, promo_shamcash_id, promo_qr_image').order('created_at', { ascending: false }).range(0, 19),
       supabaseClient.from('combos').select('*'),
       supabaseClient.from('categories').select('*'),
       isPrivileged ? supabaseClient.from('reports').select('*') : Promise.resolve({ data: [] }),

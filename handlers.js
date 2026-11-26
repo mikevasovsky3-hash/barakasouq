@@ -210,20 +210,28 @@ const currentMarqueeRaw = MARQUEE_SETTINGS.text || localStorage.getItem(MARQUEE_
     updateMarqueeText(currentMarqueeRaw);
   }
   
-// Проверяем, участвует ли пользователь в акции или может получить бонус
+// Проверяем, есть ли у пользователя акционные объявления, накопленный бонус к выводу, заявка в очереди или оплаченный бонус
   let hasPromoNotification = false;
+  let promoBadgeCount = 0;
   try {
     if (currentUser) {
+      const uname = String(currentUser.username || '').toLowerCase();
       const myAdsPromo = ads.filter(a =>
         a.sellerUsername &&
-        a.sellerUsername.toLowerCase() === currentUser.username.toLowerCase() &&
-        ((a.promoEligible && !a.promoParticipate) || (a.promoParticipate && a.promoStatus === 'pending'))
+        a.sellerUsername.toLowerCase() === uname &&
+        (
+          (a.promoEligible && !a.promoParticipate) ||
+          (a.promoParticipate && (a.promoStatus === 'pending' || a.promoStatus === 'paid'))
+        )
       );
-      if (myAdsPromo.length > 0) hasPromoNotification = true;
+      promoBadgeCount = myAdsPromo.length;
+      if (promoBadgeCount > 0) hasPromoNotification = true;
     }
   } catch(e) {}
 
-  const indicatorHtml = hasPromoNotification ? `<span class="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-red-500 border-2 border-black animate-pulse z-20"></span>` : '';
+  const indicatorHtml = hasPromoNotification
+    ? `<span class="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-0.5 rounded-full bg-red-600 text-white text-[9px] font-black leading-none flex items-center justify-center border border-black animate-pulse z-20">${promoBadgeCount > 9 ? '9+' : ''}</span>`
+    : '';
 
   const avHtml = (currentUser && currentUser.avatar) ? `<img src="${currentUser.avatar}" class="w-full h-full object-cover">` : `<i class="fa-solid fa-user text-xs t2"></i>`;
   const sp = byId('sb-profile'), bp = byId('bn-profile-ic');
@@ -1125,6 +1133,9 @@ const promoEnabled = typeof PROMO_CAMPAIGN_CONFIG !== 'undefined' && PROMO_CAMPA
   const promoWin = typeof getPromoWindowInfo === 'function' ? getPromoWindowInfo(postingUser.username) : { canParticipate: false };
   if (promoEnabled && promoWin.canParticipate) {
     newAd.promoEligible = true;
+    if (supabaseClient) {
+      supabaseClient.from('ads').update({ promo_eligible: true }).eq('id', newAd.id).then();
+    }
   }
 
   ads.unshift(newAd);
@@ -1138,10 +1149,21 @@ const promoEnabled = typeof PROMO_CAMPAIGN_CONFIG !== 'undefined' && PROMO_CAMPA
   renderAds();
   updateNavState();
 
-  showToast('Объявление успешно опубликовано!', 'success');
-
-  if (newAd.promoEligible && typeof openPromoClaimModal === 'function') {
-    setTimeout(() => openPromoClaimModal(newAd.id), 300);
+  if (newAd.promoEligible) {
+    const cfg = (typeof PROMO_CAMPAIGN_CONFIG !== 'undefined' && PROMO_CAMPAIGN_CONFIG)
+      ? PROMO_CAMPAIGN_CONFIG
+      : { currency: 'SYP', rewardAmount: 50 };
+    const uname = String(postingUser.username || '').toLowerCase();
+    const eligibleCount = ads.filter(a =>
+      a.sellerUsername &&
+      a.sellerUsername.toLowerCase() === uname &&
+      a.promoEligible &&
+      !a.promoParticipate
+    ).length;
+    const accruedSum = +(eligibleCount * (Number(cfg.rewardAmount) || 50)).toFixed(2);
+    showToast(`Объявление засчитано в акцию! Накоплено: ${accruedSum} ${cfg.currency} (${eligibleCount} объявл.). Откройте Профиль для вывода.`, 'success');
+  } else {
+    showToast('Объявление успешно опубликовано!', 'success');
   }
 }
 
@@ -3168,12 +3190,24 @@ window.openPromoClaimModal = function(adId) {
     ? PROMO_CAMPAIGN_CONFIG
     : { currency: 'SYP', rewardAmount: 50 };
 
+  const sellerKey = String(ad.sellerUsername || (currentUser && currentUser.username) || '').toLowerCase();
+  const eligibleCount = ads.filter(a =>
+    String(a.sellerUsername || '').toLowerCase() === sellerKey &&
+    a.promoEligible &&
+    !a.promoParticipate
+  ).length || 1;
+  const totalReward = +(eligibleCount * (Number(cfg.rewardAmount) || 50)).toFixed(2);
+
   if (byId('promo-claim-ad-id')) byId('promo-claim-ad-id').value = ad.id;
   if (byId('promo-claim-qr-data')) byId('promo-claim-qr-data').value = '';
   if (byId('promo-claim-shamcash-id')) byId('promo-claim-shamcash-id').value = '';
   if (byId('promo-claim-file-label')) byId('promo-claim-file-label').innerText = 'Загрузить фото QR-кода';
   if (byId('promo-claim-qr-preview-box')) byId('promo-claim-qr-preview-box').classList.add('hidden');
-  if (byId('promo-claim-reward-text')) byId('promo-claim-reward-text').innerText = `${cfg.rewardAmount} ${cfg.currency}`;
+  if (byId('promo-claim-reward-text')) {
+    byId('promo-claim-reward-text').innerText = eligibleCount > 1
+      ? `${totalReward} ${cfg.currency} (${eligibleCount} объявл.)`
+      : `${totalReward} ${cfg.currency}`;
+  }
 
   openModal('modal-promo-claim');
 };
@@ -3216,50 +3250,74 @@ window.submitPromoClaim = function(e) {
   }
 
   const ad = ads.find(a => a.id === adId);
-  if (!ad) return;
+  const sellerKey = String((ad && ad.sellerUsername) || (currentUser && currentUser.username) || '').toLowerCase();
+  if (!sellerKey) return;
 
-  const winInfo = getPromoWindowInfo(currentUser ? currentUser.username : ad.sellerUsername);
-  if (!winInfo.canParticipate) {
-    showToast(`Лимит (${winInfo.maxPerWindow} за ${winInfo.windowHours} ч.) исчерпан. Сброс через ${winInfo.resetInText}`, 'warning');
-    closeModal('modal-promo-claim');
-    return;
-  }
-
-const sellerKey = String(ad.sellerUsername || (currentUser ? currentUser.username : '')).toLowerCase();
   const existingPending = ads.filter(a =>
     a.promoParticipate &&
     a.promoStatus === 'pending' &&
     String(a.sellerUsername || '').toLowerCase() === sellerKey
   );
+
+  const eligibleBatch = ads.filter(a =>
+    String(a.sellerUsername || '').toLowerCase() === sellerKey &&
+    a.promoEligible &&
+    !a.promoParticipate
+  );
+
+  const targetBatch = eligibleBatch.length > 0 ? eligibleBatch : (ad ? [ad] : []);
+  if (!targetBatch.length) return;
+
   const queueNum = existingPending.length > 0
     ? Math.min(...existingPending.map(a => Number(a.promoQueueNumber || 999999)))
     : getNextPromoQueueNumber();
 
-  ad.promoParticipate = true;
-  ad.promoEligible = false;
-  ad.promoStatus = 'pending';
-  ad.promoQueueNumber = queueNum;
-  ad.promoRequestedAt = Date.now();
-  ad.promoQrImage = qrData;
-  ad.promoShamcashId = shamId;
+const nowTs = Date.now();
+  targetBatch.forEach(item => {
+    item.promoParticipate = true;
+    item.promoEligible = false;
+    item.promoStatus = 'pending';
+    item.promoQueueNumber = queueNum;
+    item.promoRequestedAt = nowTs;
+    item.promoQrImage = qrData;
+    item.promoShamcashId = shamId;
+    if (supabaseClient) {
+      supabaseClient.from('ads').update({
+        promo_participate: true,
+        promo_eligible: false,
+        promo_status: 'pending',
+        promo_queue_number: queueNum,
+        promo_requested_at: nowTs,
+        promo_qr_image: qrData,
+        promo_shamcash_id: shamId
+      }).eq('id', item.id).then();
+    }
+  });
 
-  const totalCount = existingPending.length + 1;
+  const totalPendingCount = existingPending.length + targetBatch.length;
   const cfg = (typeof PROMO_CAMPAIGN_CONFIG !== 'undefined' && PROMO_CAMPAIGN_CONFIG)
     ? PROMO_CAMPAIGN_CONFIG
     : { currency: 'SYP', rewardAmount: 50 };
-  const totalSum = +(totalCount * (Number(cfg.rewardAmount) || 50)).toFixed(2);
+  const totalSum = +(totalPendingCount * (Number(cfg.rewardAmount) || 50)).toFixed(2);
+  const dailyInfo = typeof getDailyPayoutLimitInfo === 'function' ? getDailyPayoutLimitInfo() : { canWithdrawToday: true, limit: 10 };
 
   saveCachedAds();
   closeModal('modal-promo-claim');
   updateNavState();
   renderPromoWidget();
+  if (byId('modal-profile') && !byId('modal-profile').classList.contains('hidden') && typeof openProfileModal === 'function') {
+    openProfileModal();
+  }
 
-  if (totalCount > 1) {
-    showToast(`Добавлено к вашей выплате (Очередь №${queueNum})! Итого к выводу: ${totalSum} ${cfg.currency} за ${totalCount} объявл.`, 'success');
+  if (!dailyInfo.canWithdrawToday) {
+    showToast(`Вы поставлены в очередь №${queueNum} (${totalSum} ${cfg.currency} за ${totalPendingCount} объявл.). Дневной лимит (${dailyInfo.limit} чел./день) на сегодня заполнен — выплата пойдёт по очереди.`, 'warning');
+  } else if (totalPendingCount > 1) {
+    showToast(`Вы поставлены в очередь №${queueNum}! К выводу: ${totalSum} ${cfg.currency} за ${totalPendingCount} объявл.`, 'success');
   } else {
     showToast(`Заявка принята! Ваш номер в очереди: №${queueNum}. Ожидайте выплаты.`, 'success');
   }
 };
+
 
 window.togglePromoDetails = function() {
   const details = byId('promo-details-collapse');

@@ -1559,11 +1559,16 @@ ${pendingRequests.length === 0 ? '<div class="text-center py-6 t2 bg-field round
                 </div>
                 <div class="text-[11px] t2 truncate">📦 ${g.adsList.map(x => x.title).join(', ')}</div>
                 <div class="text-xs font-mono text-amber-400">QR / ShamCash ID: <b class="select-all">${g.shamcashId || 'Не указан'}</b></div>
-                ${g.qrImage ? `<div class="pt-1"><a href="${g.qrImage}" target="_blank" class="inline-flex items-center gap-1 text-[11px] text-blue-400 font-semibold underline"><i class="fa-solid fa-qrcode"></i> Посмотреть скриншот QR-кода</a></div>` : ''}
+${g.qrImage ? `<div class="pt-1"><a href="${g.qrImage}" target="_blank" class="inline-flex items-center gap-1 text-[11px] text-blue-400 font-semibold underline"><i class="fa-solid fa-qrcode"></i> Посмотреть скриншот QR-кода</a></div>` : ''}
               </div>
-              <button onclick="approvePromoBonus('${g.username}')" class="px-3.5 py-2 rounded-xl text-xs font-bold text-black bg-amber-500 hover:bg-amber-400 shrink-0 shadow">
-                ✅ Выплачено (${totalSum} ${cfg.currency})
-              </button>
+              <div class="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+                <button onclick="approvePromoBonus('${g.username}')" class="px-3.5 py-2 rounded-xl text-xs font-bold text-black bg-amber-500 hover:bg-amber-400 shadow">
+                  ✅ Выплачено (${totalSum} ${cfg.currency})
+                </button>
+                <button onclick="cancelPromoPending('${g.username}')" class="px-2.5 py-2 rounded-xl text-xs font-bold border border-red-500/40 bg-red-500/15 text-red-400 hover:bg-red-500/25" title="Удалить заявку из очереди">
+                  <i class="fa-solid fa-trash"></i> Удалить
+                </button>
+              </div>
             </div>`;
           }).join('')}
         </div>
@@ -1573,9 +1578,14 @@ ${pendingRequests.length === 0 ? '<div class="text-center py-6 t2 bg-field round
         <div class="text-xs font-bold t2 uppercase">Список победителей (публичный):</div>
         <div class="space-y-1 max-h-60 overflow-y-auto pr-1">
           ${winners.length === 0 ? '<div class="text-center py-4 t2">Пока никто не получил бонус</div>' : winners.map((w, idx) => `
-            <div class="flex items-center justify-between text-xs bg-field p-2.5 rounded-lg border b-ig">
-              <span class="font-bold t1">${idx + 1}. ${w.kunya || w.username}</span>
-              <span class="text-[10px] text-amber-400 font-mono">${w.amount} ${w.currency} • ${new Date(w.timestamp).toLocaleDateString()}</span>
+            <div class="flex items-center justify-between gap-2 text-xs bg-field p-2.5 rounded-lg border b-ig">
+              <span class="font-bold t1 truncate">${idx + 1}. ${w.kunya || w.username} <span class="t2 font-normal">(@${w.username || '—'})</span></span>
+              <div class="flex items-center gap-2 shrink-0">
+                <span class="text-[10px] text-amber-400 font-mono">${w.amount} ${w.currency} • ${new Date(w.timestamp).toLocaleDateString()}</span>
+                <button onclick="removePromoWinner(${idx})" class="w-7 h-7 rounded-lg bg-red-500/15 text-red-400 hover:bg-red-500/25 flex items-center justify-center" title="Удалить из получивших">
+                  <i class="fa-solid fa-trash text-xs"></i>
+                </button>
+              </div>
             </div>
           `).join('')}
         </div>
@@ -2103,45 +2113,82 @@ const isDnd = !!currentUser.isDnd;
     const isTgUser = currentUser && (currentUser.uid?.startsWith('u_tg_') || currentUser.whatsapp?.startsWith('@') || currentUser.whatsapp?.startsWith('tg_'));
     const isPhoneVerified = !!(currentUser.phoneVerified || currentUser.phone_verified || isTgUser);
 
-const myEligiblePromoAd = myAds.find(a => a.promoEligible && !a.promoParticipate);
+const myEligiblePromoAds = myAds.filter(a => a.promoEligible && !a.promoParticipate);
     const myPendingPromoAds = myAds
       .filter(a => a.promoParticipate && a.promoStatus === 'pending')
-      .sort((a, b) => Number(a.promoQueueNumber || 0) - Number(b.promoQueueNumber || 0));
+      .sort((a, b) => Number(a.promoQueueNumber || 0) - Number(a.promoQueueNumber || 0));
+    const myPaidPromoAds = myAds.filter(a => a.promoParticipate && a.promoStatus === 'paid');
+
+    const pCfg = (typeof PROMO_CAMPAIGN_CONFIG !== 'undefined' && PROMO_CAMPAIGN_CONFIG)
+      ? PROMO_CAMPAIGN_CONFIG
+      : { currency: 'SYP', rewardAmount: 50, dailyPayoutLimit: 10 };
+    const rewardPerAd = Number(pCfg.rewardAmount) || 50;
+    const promoCurr = pCfg.currency || 'SYP';
+    const availableSum = +(myEligiblePromoAds.length * rewardPerAd).toFixed(2);
+    const pendingSum = +(myPendingPromoAds.length * rewardPerAd).toFixed(2);
+    const paidSum = +(myPaidPromoAds.length * rewardPerAd).toFixed(2);
+    const myQueueNum = myPendingPromoAds.length > 0
+      ? Math.min(...myPendingPromoAds.map(a => Number(a.promoQueueNumber || 999999)))
+      : null;
+    const dailyInfo = (typeof getDailyPayoutLimitInfo === 'function')
+      ? getDailyPayoutLimitInfo()
+      : { limit: Number(pCfg.dailyPayoutLimit) || 10, leftToday: Number(pCfg.dailyPayoutLimit) || 10, canWithdrawToday: true };
+
+    const promoProfileBlockHtml = (myEligiblePromoAds.length > 0 || myPendingPromoAds.length > 0 || myPaidPromoAds.length > 0) ? `
+        <div class="p-3.5 rounded-2xl border border-amber-500/45 bg-amber-500/10 space-y-2.5 shadow-sm">
+            <div class="flex items-center justify-between gap-2">
+                <div class="text-xs font-extrabold text-amber-400 flex items-center gap-1.5">
+                    <i class="fa-solid fa-fire"></i> Акция: ваши объявления и бонус
+                </div>
+                <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-field border b-ig ${dailyInfo.canWithdrawToday ? 'text-emerald-400' : 'text-red-400'}">
+                    Лимит дня: свободно ${dailyInfo.leftToday} из ${dailyInfo.limit}
+                </span>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 text-xs">
+                <div class="bg-field p-2.5 rounded-xl border b-ig">
+                    <div class="text-[10px] t2">Объявлений по акции</div>
+                    <div class="text-sm font-black t1">${myEligiblePromoAds.length + myPendingPromoAds.length + myPaidPromoAds.length} <span class="text-[10px] font-normal t2">(к выводу: ${myEligiblePromoAds.length})</span></div>
+                </div>
+                <div class="bg-field p-2.5 rounded-xl border b-ig">
+                    <div class="text-[10px] t2">Набрано к выводу</div>
+                    <div class="text-sm font-black text-amber-400 font-mono">${availableSum} ${promoCurr}</div>
+                </div>
+            </div>
+
+            ${myEligiblePromoAds.length > 0 ? `
+            <div class="flex items-center justify-between gap-2 bg-field p-2.5 rounded-xl border border-amber-500/30">
+                <div class="text-[11px] t1 leading-snug">
+                    Набралось <b class="text-amber-400 font-mono">${availableSum} ${promoCurr}</b> за <b>${myEligiblePromoAds.length}</b> объявл. Можете вывести сейчас или оставить копить.
+                </div>
+                <button onclick="openPromoClaimModal('${myEligiblePromoAds[0].id}')" class="px-3.5 py-2 rounded-xl text-xs font-black text-black bg-amber-500 hover:bg-amber-400 active:scale-95 transition shrink-0 shadow">
+                    Вывести
+                </button>
+            </div>` : ''}
+
+            ${myPendingPromoAds.length > 0 ? `
+            <div class="p-2.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 space-y-1">
+                <div class="flex items-center justify-between gap-2 text-xs">
+                    <span class="font-bold text-emerald-400"><i class="fa-solid fa-clock"></i> В очереди на вывод:</span>
+                    <span class="px-2 py-0.5 rounded bg-amber-500 text-black font-black text-[11px]">№${myQueueNum === 999999 ? '?' : myQueueNum}</span>
+                </div>
+                <div class="flex items-center justify-between text-[11px] t1">
+                    <span>Объявлений в очереди: <b>${myPendingPromoAds.length}</b></span>
+                    <span class="font-mono font-bold text-amber-400">${pendingSum} ${promoCurr}</span>
+                </div>
+                ${!dailyInfo.canWithdrawToday ? `<div class="text-[10px] text-amber-300">Дневной лимит выплат на сегодня заполнен — заявка стоит в очереди.</div>` : ''}
+            </div>` : ''}
+
+            ${myPaidPromoAds.length > 0 ? `
+            <div class="flex items-center justify-between text-[11px] bg-field px-2.5 py-1.5 rounded-lg border b-ig">
+                <span class="t2"><i class="fa-solid fa-circle-check text-emerald-500"></i> Уже выплачено (${myPaidPromoAds.length} объявл.):</span>
+                <span class="font-mono font-bold text-emerald-400">${paidSum} ${promoCurr}</span>
+            </div>` : ''}
+        </div>` : '';
 
     c.innerHTML = `
     <div class="space-y-3 pt-1">
-        ${myEligiblePromoAd ? `
-        <div class="p-3 rounded-2xl border border-amber-500/50 bg-amber-500/15 flex items-center justify-between gap-2 shadow-sm">
-            <div class="flex items-center gap-2.5 min-w-0">
-                <i class="fa-solid fa-gift text-xl text-amber-400 animate-bounce shrink-0"></i>
-                <div class="min-w-0">
-                    <div class="text-xs font-bold text-amber-400">Доступен бонус за объявление!</div>
-                    <div class="text-[10px] t2 truncate">Отправьте QR-код ShamCash и займите очередь на выплату</div>
-                </div>
-            </div>
-            <button onclick="openPromoClaimModal('${myEligiblePromoAd.id}')" class="px-3 py-1.5 rounded-xl text-xs font-bold text-black bg-amber-500 hover:bg-amber-400 active:scale-95 transition shrink-0 shadow">
-                Получить
-            </button>
-        </div>` : ''}
-
-${myPendingPromoAds.length > 0 ? (() => {
-            const pCfg = (typeof PROMO_CAMPAIGN_CONFIG !== 'undefined' && PROMO_CAMPAIGN_CONFIG) ? PROMO_CAMPAIGN_CONFIG : { currency: 'SYP', rewardAmount: 50 };
-            const totalPendingSum = +(myPendingPromoAds.length * (Number(pCfg.rewardAmount) || 50)).toFixed(2);
-            const myQueueNum = Math.min(...myPendingPromoAds.map(a => Number(a.promoQueueNumber || 999999)));
-            return `
-        <div class="p-3 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 space-y-1.5">
-            <div class="flex items-center justify-between gap-2">
-                <div class="text-xs font-bold text-emerald-400 flex items-center gap-1.5">
-                    <i class="fa-solid fa-clock"></i> Ваша выплата в очереди:
-                </div>
-                <span class="px-2 py-0.5 rounded bg-amber-500 text-black font-black text-[11px] shrink-0">Очередь №${myQueueNum === 999999 ? '?' : myQueueNum}</span>
-            </div>
-            <div class="flex items-center justify-between text-xs bg-field px-2.5 py-2 rounded-lg border b-ig">
-                <span class="t1 font-semibold">Объявлений: <b>${myPendingPromoAds.length}</b> (1 общая выплата)</span>
-                <span class="font-mono font-black text-amber-400">${totalPendingSum} ${pCfg.currency}</span>
-            </div>
-        </div>`;
-        })() : ''}
+        ${promoProfileBlockHtml}
 
         ${!isPhoneVerified ? `
         <!-- Плашка-уведомление о необходимости верификации WhatsApp -->
@@ -4571,4 +4618,87 @@ window.saveDriveConfig = function() {
   localStorage.setItem('bs_drive_backup', JSON.stringify(DRIVE_BACKUP_CONFIG));
   initDriveAutoBackup();
   showToast(t('Настройки авто-бэкапа сохранены'), 'success');
+};
+
+window.removePromoWinner = function(index) {
+  let winners = [];
+  try { winners = JSON.parse(localStorage.getItem('bs_promo_winners') || '[]'); } catch(e) {}
+  if (index < 0 || index >= winners.length) return;
+
+  const removed = winners[index];
+  winners.splice(index, 1);
+
+  try {
+    localStorage.setItem('bs_promo_winners', JSON.stringify(winners));
+  } catch(e) {}
+
+  if (removed && removed.username && Array.isArray(ads)) {
+    const uname = String(removed.username).toLowerCase();
+    ads.forEach(a => {
+      if (a.sellerUsername && a.sellerUsername.toLowerCase() === uname && a.promoStatus === 'paid') {
+        a.promoParticipate = false;
+        a.promoEligible = true;
+        a.promoStatus = '';
+        a.promoQueueNumber = null;
+        if (typeof supabaseClient !== 'undefined' && supabaseClient) {
+          supabaseClient.from('ads').update({
+            promo_participate: false,
+            promo_eligible: true,
+            promo_status: '',
+            promo_queue_number: null
+          }).eq('id', a.id).then();
+        }
+      }
+    });
+    if (typeof saveCachedAds === 'function') saveCachedAds();
+  }
+
+  if (typeof supabaseClient !== 'undefined' && supabaseClient) {
+    supabaseClient.from('system_settings').upsert({ key: 'promo_winners', value: winners }).then();
+  }
+
+  if (typeof updateNavState === 'function') updateNavState();
+  if (typeof renderPromoWidget === 'function') renderPromoWidget();
+  if (typeof renderAdminTabContent === 'function') renderAdminTabContent();
+  showToast('Запись удалена из списка получивших бонус', 'info');
+};
+
+window.cancelPromoPending = function(usernameOrAdId) {
+  const key = String(usernameOrAdId || '').toLowerCase();
+  if (!Array.isArray(ads)) return;
+
+  let changed = false;
+  ads.forEach(a => {
+    if (
+      a.promoParticipate &&
+      a.promoStatus === 'pending' &&
+      (String(a.sellerUsername || '').toLowerCase() === key || a.id === usernameOrAdId)
+    ) {
+      a.promoParticipate = false;
+      a.promoEligible = true;
+      a.promoStatus = '';
+      a.promoQueueNumber = null;
+      a.promoRequestedAt = null;
+      a.promoQrImage = '';
+      a.promoShamcashId = '';
+      changed = true;
+      if (typeof supabaseClient !== 'undefined' && supabaseClient) {
+        supabaseClient.from('ads').update({
+          promo_participate: false,
+          promo_eligible: true,
+          promo_status: '',
+          promo_queue_number: null,
+          promo_requested_at: null,
+          promo_shamcash_id: ''
+        }).eq('id', a.id).then();
+      }
+    }
+  });
+
+  if (!changed) return;
+  if (typeof saveCachedAds === 'function') saveCachedAds();
+  if (typeof updateNavState === 'function') updateNavState();
+  if (typeof renderPromoWidget === 'function') renderPromoWidget();
+  if (typeof renderAdminTabContent === 'function') renderAdminTabContent();
+  showToast('Заявка снята с очереди', 'info');
 };
