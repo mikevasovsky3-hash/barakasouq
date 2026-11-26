@@ -1130,8 +1130,12 @@ var extLink = (byId('ad-external-link')?.value || '').trim();
   } catch(err) {}
 
 const promoEnabled = typeof PROMO_CAMPAIGN_CONFIG !== 'undefined' && PROMO_CAMPAIGN_CONFIG && PROMO_CAMPAIGN_CONFIG.enabled;
+  let promoWinnersCount = 0;
+  try { promoWinnersCount = JSON.parse(localStorage.getItem('bs_promo_winners') || '[]').length; } catch(e) {}
+  const promoMaxWinners = Number(PROMO_CAMPAIGN_CONFIG?.maxWinners) || 50;
+  const promoHasSlots = promoWinnersCount < promoMaxWinners;
   const promoWin = typeof getPromoWindowInfo === 'function' ? getPromoWindowInfo(postingUser.username) : { canParticipate: false };
-  if (promoEnabled && promoWin.canParticipate) {
+  if (promoEnabled && promoHasSlots && promoWin.canParticipate) {
     newAd.promoEligible = true;
     if (supabaseClient) {
       supabaseClient.from('ads').update({ promo_eligible: true }).eq('id', newAd.id).then();

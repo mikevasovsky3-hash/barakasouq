@@ -1594,19 +1594,23 @@ ${g.qrImage ? `<div class="pt-1"><a href="${g.qrImage}" target="_blank" class="i
   }
 }
 
-window.savePromoCampaignSettings = function() {
+window.savePromoCampaignSettings = async function() {
   PROMO_CAMPAIGN_CONFIG.currency = byId('promo-cfg-currency').value;
   PROMO_CAMPAIGN_CONFIG.rewardAmount = parseFloat(byId('promo-cfg-amount').value) || 1;
-  PROMO_CAMPAIGN_CONFIG.maxWinners = parseInt(byId('promo-cfg-max').value, 10) || 100;
+  PROMO_CAMPAIGN_CONFIG.maxWinners = parseInt(byId('promo-cfg-max').value, 10) || 50;
   PROMO_CAMPAIGN_CONFIG.windowHours = Math.max(1, Math.min(24, parseInt(byId('promo-cfg-window-hours').value, 10) || 6));
   PROMO_CAMPAIGN_CONFIG.maxPerWindow = Math.max(1, parseInt(byId('promo-cfg-max-per-window').value, 10) || 2);
   PROMO_CAMPAIGN_CONFIG.dailyPayoutLimit = Math.max(1, parseInt(byId('promo-cfg-daily-limit').value, 10) || 10);
   localStorage.setItem('bs_promo_campaign_config', JSON.stringify(PROMO_CAMPAIGN_CONFIG));
   if (supabaseClient) {
-    supabaseClient.from('system_settings').upsert({ key: 'promo_campaign_config', value: PROMO_CAMPAIGN_CONFIG }).then();
+    const { error } = await supabaseClient.from('system_settings').upsert({ key: 'promo_campaign_config', value: PROMO_CAMPAIGN_CONFIG });
+    if (error) {
+      showToast('Ошибка сохранения в облако: ' + (error.message || 'нет прав'), 'error');
+      return;
+    }
   }
   if (typeof renderPromoWidget === 'function') renderPromoWidget();
-  showToast('Настройки акции успешно сохранены!', 'success');
+  showToast('Настройки акции сохранены для всех пользователей!', 'success');
   renderAdminTabContent();
 };
 

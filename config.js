@@ -38,7 +38,7 @@ let PROMO_CAMPAIGN_CONFIG = {
   enabled: true,
   currency: 'SYP',
   rewardAmount: 50,
-  maxWinners: 100,
+  maxWinners: 50,
   windowHours: 6,
   maxPerWindow: 2,
   dailyPayoutLimit: 10
