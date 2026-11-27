@@ -3042,12 +3042,12 @@ function getPromoWindowInfo(username) {
   let used = 0;
   if (username && typeof ads !== 'undefined' && Array.isArray(ads)) {
     const uname = String(username).toLowerCase();
-    used = ads.filter(a => {
-      if (!a.sellerUsername || a.sellerUsername.toLowerCase() !== uname) return false;
-      if (!a.promoParticipate) return false;
-      const ts = Number(a.promoRequestedAt || a.createdAt || 0);
-      return ts >= windowStart && ts < windowEnd;
-    }).length;
+used = ads.filter(a => {
+  if (!a.sellerUsername || a.sellerUsername.toLowerCase() !== uname) return false;
+  if (!a.promoEligible && !a.promoParticipate) return false;
+  const ts = Number(a.createdAt || 0);
+  return ts >= windowStart && ts < windowEnd;
+}).length;
   }
 
   const remaining = Math.max(0, maxPerWindow - used);
